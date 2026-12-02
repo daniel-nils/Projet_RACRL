@@ -1,0 +1,55 @@
+{
+  "geometry": {
+    "size": 10.0,
+    "time_step": 0.05,
+    "centers": [
+      [
+        2.5,
+        7.5
+      ],
+      [
+        7.5,
+        7.5
+      ],
+      [
+        2.5,
+        2.5
+      ],
+      [
+        7.5,
+        2.5
+      ]
+    ],
+    "radius": 2.0
+  },
+  "targets": [
+    0.2,
+    0.15,
+    0.1,
+    0.05
+  ],
+  "seed": 7,
+  "iterations": 50000,
+  "horizon": 20,
+  "learning_rate": 0.001,
+  "dual_learning_rate": 0.01,
+  "dual_epoch_length": 1,
+  "policy_kind": "mlp",
+  "kernel_spacing": 1.0,
+  "kernel_bandwidth": 1.0,
+  "multiplier_upper": 5.0,
+  "action_std": 1.0,
+  "hidden_sizes": [
+    64,
+    64
+  ],
+  "optimizer": "sgd",
+  "checkpoint_every": 10000,
+  "log_every": 1000,
+  "eval_steps": 200000,
+  "eval_runs": 100,
+  "eval_seed": 10007,
+  "record_every": 100,
+  "histogram_bins": 50,
+  "threads": 1
+}

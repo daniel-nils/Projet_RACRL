@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acrl-implementation"
+version = "0.1.0"
+description = "PyTorch core for state-augmented constrained reinforcement learning"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "torch>=2.2"]
+
+[project.optional-dependencies]
+experiments = ["matplotlib>=3.7"]
+
+[project.scripts]
+acrl-four-region = "acrl.experiments.four_region:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]

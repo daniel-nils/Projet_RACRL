@@ -1,0 +1,19 @@
+# Python environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+/.aws/
+
+# Generated experiment outputs
+outputs/
+
+# Local copy of the upstream RCRL code
+/code_RCRL/
