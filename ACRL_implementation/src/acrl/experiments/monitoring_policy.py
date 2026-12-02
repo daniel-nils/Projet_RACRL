@@ -8,6 +8,11 @@ from ..policies import GaussianPolicy, make_mlp
 from .four_region_config import FourRegionConfig
 
 
+def relative_priorities(multipliers):
+    peak = multipliers.amax(dim=-1, keepdim=True)
+    return multipliers / torch.where(peak > 0, peak, 1.0)
+
+
 class ConditionedSpatialRBF(nn.Module):
     """Spatial Gaussian kernels with coefficients affine in normalized multipliers."""
 
@@ -17,6 +22,7 @@ class ConditionedSpatialRBF(nn.Module):
         self.register_buffer("centers", torch.cartesian_prod(axis, axis))
         self.register_buffer("bandwidth", torch.tensor(config.kernel_bandwidth))
         self.register_buffer("multiplier_scale", torch.tensor(config.multiplier_upper))
+        self.relative_multipliers = config.relative_multipliers
         self.linear = nn.Linear(len(self.centers) * 5, 2, bias=False)
         nn.init.normal_(self.linear.weight, std=0.01)
 
@@ -24,8 +30,17 @@ class ConditionedSpatialRBF(nn.Module):
         displacement = (positions.unsqueeze(-2) - self.centers) / self.bandwidth
         return torch.exp(-0.5 * displacement.square().sum(-1))
 
+    def _multiplier_inputs(self, multipliers, *, bounded=False):
+        if self.relative_multipliers:
+            return relative_priorities(multipliers)
+        scale = self.multiplier_scale
+        if bounded:
+            scale = torch.maximum(multipliers.amax(dim=-1, keepdim=True), scale)
+        return multipliers / scale
+
     def conditioning(self, multipliers):
-        return torch.cat((torch.ones_like(multipliers[..., :1]), multipliers / self.multiplier_scale), dim=-1)
+        inputs = self._multiplier_inputs(multipliers)
+        return torch.cat((torch.ones_like(inputs[..., :1]), inputs), dim=-1)
 
     def forward(self, augmented):
         kernels = self.spatial_kernels(augmented[..., :2])
@@ -52,8 +67,7 @@ class NonlinearConditionedSpatialRBF(ConditionedSpatialRBF):
             self.linear.weight[:, :affine.in_features].copy_(affine.weight)
 
     def conditioning(self, multipliers):
-        scale = torch.maximum(multipliers.amax(dim=-1, keepdim=True), self.multiplier_scale)
-        inputs = multipliers / scale
+        inputs = self._multiplier_inputs(multipliers, bounded=True)
         # The input-dependent term in the squared distance cancels in softmax.
         logits = linear(inputs, self.multiplier_centers, self.multiplier_center_bias)
         gaussian_features = (logits / self.multiplier_bandwidth ** 2).softmax(dim=-1)
@@ -72,10 +86,15 @@ class NormalizedMLP(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.register_buffer("scale", torch.tensor([config.geometry.size] * 2 + [config.multiplier_upper] * 4))
+        self.relative_multipliers = config.relative_multipliers
         self.network = make_mlp(6, 2, config.hidden_sizes)
 
     def forward(self, augmented):
-        return self.network(augmented / self.scale)
+        if not self.relative_multipliers:
+            return self.network(augmented / self.scale)
+        positions = augmented[..., :2] / self.scale[:2]
+        priorities = relative_priorities(augmented[..., 2:])
+        return self.network(torch.cat((positions, priorities), dim=-1))
 
 
 def make_policy(config: FourRegionConfig, *, validate_args: bool | None = None) -> GaussianPolicy:

@@ -5,7 +5,9 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap, PowerNorm, to_rgb
 from matplotlib.patches import Circle
+from matplotlib.ticker import AutoMinorLocator
 import numpy as np
 import torch
 
@@ -14,10 +16,10 @@ NAMES = ("Red", "Blue", "Green", "Orange")
 
 
 def _regions(ax, config):
-    for center, color in zip(config.geometry.centers, COLORS):
-        ax.add_patch(Circle(center, config.geometry.radius, facecolor=color, alpha=0.2, edgecolor=color))
-    ax.set(xlim=(0, config.geometry.size), ylim=(0, config.geometry.size), xlabel="x", ylabel="y")
-    ax.set_aspect("equal")
+    for center, color in zip(config.geometry.centers, ("red", "blue", "lime", "#ff8000")):
+        rgb = np.asarray(to_rgb(color))
+        ax.add_patch(Circle(center, config.geometry.radius, facecolor=(*(.25 + .75 * rgb), .5),
+                            edgecolor=(*rgb, .5), linewidth=1.35, zorder=2))
 
 
 def _save(fig, output, name):
@@ -27,26 +29,44 @@ def _save(fig, output, name):
 
 
 @torch.inference_mode()
-def plot_evaluation(policy, config, summary, arrays, output):
+def plot_figure5(policy, config, arrays, output):
     policy.eval()
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4), constrained_layout=True)
-    axis = np.linspace(0, config.geometry.size, 21)
+    size = config.geometry.size
+    axis = np.linspace(0, size, 21)
     x, y = np.meshgrid(axis, axis)
     options = {"dtype": policy.dtype, "device": policy.device}
     states = torch.tensor(np.column_stack((x.ravel(), y.ravel())), **options)
-    for ax, multipliers in zip(axes[:2], ([5.0, 0, 0, 0], [0, 5.0, 5.0, 0])):
-        actions = policy.deterministic_action(states, torch.tensor(multipliers, **options)).cpu().numpy()
-        _regions(ax, config)
-        ax.quiver(x, y, actions[:, 0].reshape(x.shape), actions[:, 1].reshape(y.shape),
-                  angles="xy", color="0.35")
-        ax.set_title(f"Mean policy, lambda = {multipliers}", fontsize=10)
-    hist = arrays["occupancy_histogram"]
-    size = config.geometry.size
-    im = axes[2].imshow(hist.T / hist.sum(), origin="lower", extent=(0, size, 0, size), cmap="viridis")
-    axes[2].set(xlabel="x", ylabel="y", title="Occupancy pooled across evaluation runs")
-    fig.colorbar(im, ax=axes[2], label="Fraction per bin", shrink=0.8)
-    _save(fig, output, "figure5_policy_occupancy")
+    captions = (r"(a) Policy for $\lambda = [5, 0, 0, 0]$.", r"(b) Policy for $\lambda = [0, 5, 5, 0]$.",
+                "(c) Occupation measure.")
+    with plt.rc_context({"font.family": "STIXGeneral", "mathtext.fontset": "stix"}):
+        fig, axes = plt.subplots(1, 3, figsize=(9.3, 3.15))
+        fig.subplots_adjust(left=.055, right=.985, bottom=.22, top=.94, wspace=.31)
+        ticks = np.linspace(0, size, 6)
+        for ax, caption in zip(axes, captions):
+            ax.set(xlim=(0, size), ylim=(0, size), xticks=ticks, yticks=ticks, aspect="equal")
+            ax.set_xlabel(caption, fontsize=12, labelpad=9)
+            ax.tick_params(direction="in", top=True, right=True, length=8, width=.6,
+                           color="0.4", labelsize=15, pad=5)
+        for ax, multipliers in zip(axes[:2], ([5, 0, 0, 0], [0, 5, 5, 0])):
+            actions = policy.deterministic_action(states, torch.tensor(multipliers, **options)).cpu().numpy()
+            u, v = actions.T.reshape(2, *x.shape)
+            # Use the same one-step displacement scale for both vector fields.
+            ax.quiver(x, y, u, v, angles="xy", scale_units="xy",
+                      scale=1 / config.geometry.time_step, color="0.625", width=.0035,
+                      headwidth=5, headlength=6.5, headaxislength=5.2, minlength=0, zorder=1)
+            _regions(ax, config)
+            ax.xaxis.set_minor_locator(AutoMinorLocator(2))
+            ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+            ax.tick_params(which="minor", direction="in", top=True, right=True, length=4, color="0.4")
+        hist = arrays["occupancy_histogram"]
+        palette = LinearSegmentedColormap.from_list("occupation", ("white", "#0080ff", "magenta"))
+        axes[2].imshow(hist.T / hist.sum(), origin="lower", extent=(0, size, 0, size),
+                       cmap=palette, norm=PowerNorm(gamma=.6, vmin=0), interpolation="bicubic")
+        _save(fig, output, "figure5_policy_occupancy")
 
+
+def plot_evaluation(policy, config, summary, arrays, output):
+    plot_figure5(policy, config, arrays, output)
     fig, axes = plt.subplots(3, 1, figsize=(10, 10), constrained_layout=True)
     times = arrays["record_steps"]
     tail_start = max(0, summary["steps_per_run"] - 10_000)

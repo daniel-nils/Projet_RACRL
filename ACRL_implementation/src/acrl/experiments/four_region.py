@@ -31,6 +31,8 @@ def run(argv=None) -> None:
         command.add_argument("--batch-size", type=int, help="Independent training rollouts per optimizer update")
         command.add_argument("--horizon", type=int, help="Training rollout length")
         command.add_argument("--policy-kind", choices=POLICY_KINDS, help="Override the configured policy architecture")
+        command.add_argument("--relative-multipliers", action=argparse.BooleanOptionalAction, default=None,
+                             help="Normalize policy inputs by their largest multiplier (default for new runs)")
         command.add_argument("--seed", type=int, help="Training seed")
         command.add_argument("--checkpoint-every", type=int, help="Optimizer updates between checkpoints")
         command.add_argument("--log-every", type=int, help="Optimizer updates between log rows")
@@ -75,7 +77,8 @@ def run(argv=None) -> None:
         config = (FourRegionConfig.from_dict(load_checkpoint(args.resume)["config"]) if args.resume else
                   FourRegionConfig.load(args.config) if args.config else FourRegionConfig())
         overrides = {name: getattr(args, name) for name in
-                     ("iterations", "batch_size", "horizon", "policy_kind", "seed", "checkpoint_every", "log_every",
+                     ("iterations", "batch_size", "horizon", "policy_kind", "relative_multipliers",
+                      "seed", "checkpoint_every", "log_every",
                       "priority_sampling_fraction", "persistence_baseline")
                      if getattr(args, name) is not None}
         config = replace(config, **overrides)

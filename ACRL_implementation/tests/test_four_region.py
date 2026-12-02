@@ -73,6 +73,7 @@ class FourRegionTests(unittest.TestCase):
         config = FourRegionConfig()
         self.assertEqual(config, FourRegionConfig.from_dict(config.to_dict()))
         self.assertEqual(config.policy_kind, "nonlinear_rbf")
+        self.assertTrue(config.relative_multipliers)
         self.assertTrue(config.persistence_baseline)
         for kind in POLICY_KINDS:
             policy = build_policy(replace(config, policy_kind=kind))
@@ -81,8 +82,20 @@ class FourRegionTests(unittest.TestCase):
             distribution.log_prob(torch.zeros(1, 2)).sum().backward()
             self.assertTrue(any(p.grad is not None for p in policy.parameters()))
 
+    def test_relative_multipliers_make_policy_invariant_to_scale(self):
+        states = torch.tensor([[2.5, 2.5], [7.5, 7.5], [5., 5.]])
+        multipliers = torch.tensor([[1., 2., 0., 0.], [0.01, 0., 0.03, 0.02], [0., 0., 0., 0.]])
+        scaled = multipliers * torch.tensor([[10.], [0.25], [2.]])
+        for kind in POLICY_KINDS:
+            config = FourRegionConfig(policy_kind=kind)
+            relative = build_policy(config)
+            absolute = build_policy(replace(config, relative_multipliers=False))
+            absolute.load_state_dict(relative.state_dict())
+            torch.testing.assert_close(relative(states, multipliers), relative(states, scaled))
+            self.assertFalse(torch.allclose(absolute(states, multipliers), absolute(states, scaled)))
+
     def test_nonlinear_rbf_adds_gaussian_features_and_scales_large_multipliers(self):
-        config = FourRegionConfig()
+        config = FourRegionConfig(relative_multipliers=False)
         torch.manual_seed(7)
         policy = build_policy(config)
         torch.manual_seed(7)
@@ -184,6 +197,7 @@ class FourRegionTests(unittest.TestCase):
             expected, actual = load_checkpoint(full), load_checkpoint(resumed)
             self.assertEqual(actual["updates"], 5)
             self.assertEqual(actual["collector"], "numpy_rbf")
+            self.assertTrue(actual["config"]["relative_multipliers"])
             self.assertTrue(actual["config"]["persistence_baseline"])
             for key, value in expected["policy"].items():
                 torch.testing.assert_close(value, actual["policy"][key], rtol=0, atol=0)
@@ -242,7 +256,7 @@ class FourRegionTests(unittest.TestCase):
 
     def test_batched_resume_and_legacy_checkpoint_transition_count(self):
         config = FourRegionConfig(iterations=3, horizon=5, batch_size=4, optimizer="adam",
-                                  policy_kind="conditioned_rbf", persistence_baseline=False)
+                                  policy_kind="conditioned_rbf", relative_multipliers=False, persistence_baseline=False)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             full = load_checkpoint(train(config, root / "full", device="cpu"))
@@ -258,6 +272,7 @@ class FourRegionTests(unittest.TestCase):
             legacy["config"].pop("batch_size")
             legacy["config"].pop("persistence_baseline")
             legacy["config"].pop("policy_kind")
+            legacy["config"].pop("relative_multipliers")
             legacy.pop("environment_steps")
             legacy.pop("device")
             legacy.pop("collector")
@@ -271,6 +286,7 @@ class FourRegionTests(unittest.TestCase):
             continued = load_checkpoint(legacy_continuation)
             self.assertEqual(continued["collector"], "legacy_cpu")
             self.assertEqual(continued["config"]["policy_kind"], "conditioned_rbf")
+            self.assertFalse(continued["config"]["relative_multipliers"])
             self.assertFalse(continued["config"]["persistence_baseline"])
             migrated = load_checkpoint(train(config, root / "migrated", resume=legacy_path, device="cpu"))
             self.assertEqual(migrated["updates"], 3)

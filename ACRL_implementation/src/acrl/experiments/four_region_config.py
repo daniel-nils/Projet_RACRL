@@ -40,6 +40,7 @@ class FourRegionConfig:
     batch_size: int = 1
     priority_sampling_fraction: float = 0.0
     persistence_baseline: bool = True
+    relative_multipliers: bool = True
 
     def __post_init__(self):
         for name in ("iterations", "horizon", "dual_epoch_length", "checkpoint_every", "log_every",
@@ -58,6 +59,8 @@ class FourRegionConfig:
             raise ValueError("priority_sampling_fraction must lie in [0, 1].")
         if not isinstance(self.persistence_baseline, bool):
             raise ValueError("persistence_baseline must be a boolean.")
+        if not isinstance(self.relative_multipliers, bool):
+            raise ValueError("relative_multipliers must be a boolean.")
         targets = np.asarray(self.targets)
         if targets.shape != (4,) or not np.isfinite(targets).all() or (targets < 0).any() or targets.sum() >= 1:
             raise ValueError("Four nonnegative targets with sum below one are required.")

@@ -13,6 +13,7 @@
   "dual_learning_rate": 0.01,
   "dual_epoch_length": 1,
   "policy_kind": "nonlinear_rbf",
+  "relative_multipliers": true,
   "kernel_spacing": 1.0,
   "kernel_bandwidth": 1.0,
   "multiplier_upper": 5.0,

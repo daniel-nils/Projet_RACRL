@@ -31,6 +31,7 @@ def load_checkpoint(path):
         raise ValueError("Unsupported checkpoint format.")
     checkpoint["config"].setdefault("policy_kind", "conditioned_rbf")
     checkpoint["config"].setdefault("persistence_baseline", False)
+    checkpoint["config"].setdefault("relative_multipliers", False)
     return checkpoint
 
 

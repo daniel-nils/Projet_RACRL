@@ -22,7 +22,8 @@ Short runs check the pipeline and do not establish quota satisfaction.
 The runner uses CUDA for training and evaluation by default. Pass `--device cpu`
 to run on a CPU.
 Set `--batch-size` to collect multiple training rollouts per optimizer update.
-New runs default to nonlinear RBF conditioning and the persistence baseline.
+New runs default to nonlinear RBF conditioning on relative multipliers and use
+the persistence baseline.
 CPU runs with an RBF policy and batch size 1 use the fast NumPy collector.
 See [CUDA and batched training](docs/four_region.md#cuda-and-batched-training) for
 throughput checks and checkpoint migration.

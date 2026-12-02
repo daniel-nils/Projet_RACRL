@@ -28,7 +28,7 @@ to prevent mixing runs; choose a different name for each new run.
 Training at the published iteration budget:
 
 ```powershell
-python run_four_region.py train --config configs/four_region.json --policy-kind conditioned_rbf --no-persistence-baseline --output outputs/reference_attempt
+python run_four_region.py train --config configs/four_region.json --policy-kind conditioned_rbf --no-relative-multipliers --no-persistence-baseline --output outputs/reference_attempt
 ```
 
 This uses the original affine reconstruction and 1,000,000 rollouts of 20
@@ -122,22 +122,28 @@ to run the same experiment with the original return-to-go estimator. A resume
 uses the estimator recorded in the checkpoint. Checkpoints saved before the
 option existed use the original estimator.
 
-## Nonlinear multiplier conditioning
+## Multiplier conditioning
+
+New runs divide the policy's multiplier input by its largest component. The
+all-zero vector stays zero. This encodes the relative priorities because a
+common positive rescaling preserves the Lagrangian maximizers when `r0 = 0`.
+Training rewards and execution-time dual updates use the raw multipliers.
+Use `--no-relative-multipliers` or set `relative_multipliers` to `false` in the
+JSON config to select the previous behavior. Checkpoints retain their mode
+for evaluation and resumption. Older checkpoints use absolute conditioning.
 
 `nonlinear_rbf` is the default for new runs. It adds 16 normalized Gaussian
 features centered at the corners of the four-dimensional unit cube. The
 bandwidth is 0.5 in normalized coordinates. Each feature modulates a field
 of spatial RBFs. The nonlinear weights start at zero and the affine weights
-use the original initialization. The policy divides its multiplier input by
-`max(multiplier_upper, max(lambda))` to preserve relative priorities beyond
-the training box. Reward computation and dual updates use the raw multipliers.
+use the original initialization. In absolute mode, it divides the multipliers
+by `max(multiplier_upper, max(lambda))`. The affine RBF and MLP divide by the
+fixed training upper bound in absolute mode.
 
-Compare it with the earlier H60 run using the same training and evaluation
-budgets. Use `--policy-kind conditioned_rbf` and a fresh output directory to
-select the affine model from the same configuration.
+Use the affine RBF for a direct H60 comparison with the earlier seed-17 run.
 
 ```bash
-python run_four_region.py run --config configs/four_region.json --device cpu --batch-size 1 --horizon 60 --iterations 250000 --seed 7 --checkpoint-every 5000 --eval-steps 200000 --eval-runs 10 --output outputs/rbf_h60_nonlinear_s7_250k
+python run_four_region.py run --config configs/four_region.json --device cpu --batch-size 1 --policy-kind conditioned_rbf --horizon 60 --iterations 250000 --seed 17 --priority-sampling-fraction 0.5 --checkpoint-every 5000 --eval-steps 200000 --eval-runs 10 --output outputs/rbf_h60_relative_priority50_s17_250k
 ```
 
 Compare the per-run quotas and use `probe` to check the response to fixed
@@ -169,7 +175,7 @@ default is 128 trajectories of 2,000 steps per multiplier vector. Use
 | Circle radius | 2.0, inclusive boundary | Radius inferred from Figure 5; boundary convention chosen |
 | Policy | Diagonal Gaussian with fixed standard deviation 1 per axis | Gaussian specified; covariance chosen |
 | Spatial kernels | Centers every 1 unit, bandwidth 1 | Spacing/bandwidth from Section IV |
-| Multiplier conditioning | Affine and Gaussian features for spatial kernels | Reconstruction choice |
+| Multiplier conditioning | Relative priorities with affine and Gaussian features for spatial kernels | Reconstruction choice |
 | Training multipliers | Independent uniform components in `[0,5)` | Chosen; no dual dynamics during training |
 | Initial positions | Uniform over the square, reset each rollout/run | Chosen |
 | Boundaries | Clip positions to the square; retain sampled unbounded actions | Chosen; no interior walls |
@@ -185,9 +191,9 @@ The implementation minimizes the **mean** score-function loss across the rollout
 the paper does not specify this estimator normalization. Changing horizon therefore
 also changes the relationship between the update and the total-return objective.
 
-The original affine mean (`conditioned_rbf`) is
+The affine mean (`conditioned_rbf`) is
 
-`mu(s, lambda) = sum_j phi_j(s) * (w_j0 + sum_i (lambda_i / 5) * w_ji)`
+`mu(s, lambda) = sum_j phi_j(s) * (w_j0 + sum_i input_i(lambda) * w_ji)`
 
 where `phi_j(s) = exp(-||s-center_j||^2 / (2*bandwidth^2))`. The 121 spatial
 centers and five conditioning features give 1,210 trained scalar weights.
@@ -196,8 +202,8 @@ default nonlinear model adds the 16 Gaussian features for a total of 5,082
 weights at the same spatial resolution.
 
 Set `policy_kind` to `mlp` in a copied JSON config for an explicit alternative
-architecture. It normalizes positions by domain size and multipliers by the training
-upper bound. Set `optimizer` to `adam` only for an explicitly labeled optimization
+architecture. It also normalizes positions by the domain size.
+Set `optimizer` to `adam` only for an explicitly labeled optimization
 variant; defaults use SGD. Configuration files reject unknown fields.
 
 ## Outputs and interpretation
